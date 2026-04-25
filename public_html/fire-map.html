@@ -1,0 +1,71 @@
+const map = L.map('map').setView([42.7339, 25.4858], 7);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png').addTo(map);
+
+let activeMarkers = {}; // Обект за лесно триене
+
+// 1. Функция за зареждане на данните при стартиране
+async function loadLogs() {
+    const response = await fetch('log_manager.php', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'load' })
+    });
+    const data = await response.json();
+    renderMarkers(data);
+}
+
+// 2. Функция за рисуване на маркерите
+function renderMarkers(data) {
+    // Изчистваме картата първо
+    for (let id in activeMarkers) map.removeLayer(activeMarkers[id]);
+    activeMarkers = {};
+
+    data.forEach(item => {
+        const color = item.type === 'safe' ? '#27ae60' : '#e74c3c';
+        const marker = L.circleMarker([item.lat, item.lng], {
+            radius: 12, fillColor: color, color: "#fff", weight: 2, fillOpacity: 0.8
+        }).addTo(map);
+
+        const popupContent = `
+            <b>${item.type === 'safe' ? 'Контролиран' : 'ПОЖАР'}</b><br>
+            Сигнал от: ${item.time}<br>
+            <button onclick="deleteMarker('${item.id}')" style="background:red; color:white; border:none; padding:5px; cursor:pointer; width:100%">УГАСЕНО / ТРИЙ</button>
+        `;
+        marker.bindPopup(popupContent);
+        activeMarkers[item.id] = marker;
+    });
+}
+
+// 3. Добавяне на нов пожар
+async function handleAction(type) {
+    navigator.geolocation.getCurrentPosition(async (pos) => {
+        const newData = {
+            id: Date.now().toString(),
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            type: type,
+            time: new Date().toLocaleTimeString('bg-BG')
+        };
+
+        const response = await fetch('log_manager.php', {
+            method: 'POST',
+            body: JSON.stringify({ action: 'add', data: newData })
+        });
+        const updatedData = await response.json();
+        renderMarkers(updatedData);
+    });
+}
+
+// 4. Изтриване
+async function deleteMarker(id) {
+    const response = await fetch('log_manager.php', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'remove', id: id })
+    });
+    const updatedData = await response.json();
+    renderMarkers(updatedData);
+}
+
+// Стартиране
+loadLogs();
+// Автоматично обновяване на всеки 30 секунди за всички потребители
+setInterval(loadLogs, 30000);
